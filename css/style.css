@@ -7,8 +7,10 @@ section, details { background:var(--card); border-radius:10px; padding:12px; mar
 summary { cursor:pointer; font-weight:bold; }
 details[open] summary { margin-bottom:10px; }
 .row { display:flex; gap:6px; flex-wrap:wrap; }
-button { font:inherit; border:0; border-radius:6px; padding:12px 0; background:#2c2c2c; color:var(--fg); cursor:pointer; }
-button:hover:not(:disabled) { background:#3a3a3a; }
+/* touch-action: no double-tap zoom when tapping the same key twice quickly (iOS) */
+button { font:inherit; border:0; border-radius:6px; padding:12px 0; background:#2c2c2c; color:var(--fg); cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+@media (hover:hover) { button:hover:not(:disabled) { background:#3a3a3a; } } /* hover would stick after a tap on touch screens */
+button:active:not(:disabled) { filter:brightness(1.6); } /* tap feedback, works on every button colour */
 button:disabled { opacity:.3; cursor:default; }
 button:focus-visible { outline:2px solid #fff; }
 .toggle button { flex:1; }
@@ -29,3 +31,12 @@ li { padding:2px 0; }
 li .s { float:right; color:var(--acc2); }
 li.bust .s { color:var(--acc); }
 .danger { background:#5a1d1d; padding:8px 12px; }
+
+/* phones: less padding around the keypad, bigger keys */
+@media (max-width:600px) {
+  main { padding:8px; }
+  section, details { padding:8px; margin-bottom:8px; }
+  .grid, .extra { gap:8px; margin-top:8px; }
+  .grid button, .extra button, .mult button { min-height:60px; font-size:1.25rem; }
+  .extra button { font-size:1rem; }
+}
