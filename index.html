@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darts Tracker</title>
+<style>
+  :root { --bg:#111; --fg:#eee; --muted:#888; --card:#1c1c1c; --acc:#e53935; --acc2:#43a047; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:640px; margin:auto; padding:16px; }
+  h1 { font-size:1.4rem; margin:0 0 12px; }
+  section { background:var(--card); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  button { font:inherit; border:0; border-radius:6px; padding:12px 0; background:#2c2c2c; color:var(--fg); cursor:pointer; }
+  button:hover:not(:disabled) { background:#3a3a3a; }
+  button:disabled { opacity:.3; cursor:default; }
+  button:focus-visible { outline:2px solid #fff; }
+  .toggle button { flex:1; }
+  .toggle button[aria-pressed="true"] { background:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:8px; }
+  .extra { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px; }
+  #rem { font-size:3rem; font-weight:bold; text-align:center; }
+  #hint { text-align:center; color:var(--acc2); min-height:1.4em; margin-bottom:8px; }
+  #newleg { width:100%; background:var(--acc2); margin-bottom:8px; }
+  #visit { font-size:1.6rem; display:flex; gap:10px; align-items:center; min-height:2.2rem; }
+  #visit span { background:#2c2c2c; border-radius:6px; padding:2px 10px; }
+  #visit .sum { margin-left:auto; color:var(--acc2); font-weight:bold; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; }
+  .stats b { display:block; font-size:1.3rem; }
+  .stats small { color:var(--muted); }
+  ol { margin:0; padding-left:1.5em; max-height:260px; overflow:auto; }
+  li { padding:2px 0; }
+  li .s { float:right; color:var(--acc2); }
+  li.bust .s { color:var(--acc); }
+  .danger { background:#5a1d1d; padding:8px 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎯 Darts Tracker</h1>
+
+  <section aria-label="Modus">
+    <div class="row toggle" role="group" aria-label="Modus">
+      <button id="m-train">Training</button>
+      <button id="m-301" data-start="301">301</button>
+      <button id="m-501" data-start="501">501</button>
+    </div>
+    <div class="row toggle" role="group" aria-label="Checkout-Regel" style="margin-top:6px">
+      <button id="o-double">Double Out</button>
+      <button id="o-single">Single Out (alles erlaubt)</button>
+    </div>
+  </section>
+
+  <section aria-label="Aktuelle Aufnahme">
+    <div id="game" hidden>
+      <div id="rem" aria-live="polite"></div>
+      <div id="hint" aria-live="polite"></div>
+      <button id="newleg" hidden>Neues Leg</button>
+    </div>
+    <div id="visit"></div>
+  </section>
+
+  <section aria-label="Eingabe">
+    <div class="row toggle mult" role="group" aria-label="Multiplikator">
+      <button data-m="1" aria-pressed="true">Single</button>
+      <button data-m="2" aria-pressed="false">Double</button>
+      <button data-m="3" aria-pressed="false">Triple</button>
+    </div>
+    <div class="grid" id="nums"></div>
+    <div class="extra">
+      <button id="bull" class="seg">Bull (25)</button>
+      <button id="miss" class="seg">Miss (0)</button>
+      <button id="undo">↶ Rückgängig</button>
+    </div>
+  </section>
+
+  <section aria-label="Statistik">
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section aria-label="Verlauf">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <strong>Aufnahmen</strong>
+      <button class="danger" id="clear">Alles löschen</button>
+    </div>
+    <ol id="history" reversed></ol>
+  </section>
+</main>
+
+<script>
+const KEY = 'darts-tracker-v2';
+// dart: {n: segment (0=miss, 1-20, 25=bull), m: multiplier}; visit: {d: [darts], bust?: true}
+// game: null (training) or {from: index of the leg's first visit, start: 301|501}; out: 'double'|'single'
+let S = JSON.parse(localStorage.getItem(KEY) || 'null');
+if (!S) { // migrate v1 data (flat dart list, 3 darts per visit)
+  const old = JSON.parse(localStorage.getItem('darts-tracker') || '[]');
+  S = { visits: [], cur: [], game: null };
+  for (let i = 0; i < old.length; i += 3) {
+    const c = old.slice(i, i + 3);
+    if (c.length === 3) S.visits.push({ d: c }); else S.cur = c;
+  }
+}
+S.out ??= 'double';
+if (S.game) S.game.start ??= 501; // saves from before 301 existed
+let mult = 1;
+
+const score = d => d.n * d.m;
+const label = d => d.n === 0 ? 'Miss' : d.n === 25 ? (d.m === 2 ? 'Bull' : '25') : ['', '', 'D', 'T'][d.m] + d.n;
+const sum = darts => darts.reduce((a, d) => a + score(d), 0);
+
+// --- checkout ---
+const seg = (n, m) => ({ n, m });
+const range = (a, b) => Array.from({ length: a - b + 1 }, (_, i) => a - i);
+const DOUBLES = [20, 16, 18, 12, 10, 8, 14, 6, 4, 2, 19, 17, 15, 13, 11, 9, 7, 5, 3, 1].map(n => seg(n, 2)).concat(seg(25, 2));
+const SETUP = [...range(20, 1).map(n => seg(n, 3)), seg(25, 1), seg(25, 2), ...range(20, 1).map(n => seg(n, 1)), ...range(20, 1).map(n => seg(n, 2))];
+function setup(need, k) {
+  if (need === 0) return [];
+  if (k === 0) return null;
+  for (const a of SETUP) {
+    if (score(a) > need) continue;
+    const r = setup(need - score(a), k - 1);
+    if (r) return [a, ...r];
+  }
+  return null;
+}
+// fewest darts first, finishing on the most popular double possible (or any dart for single out)
+function checkout(rem, left, out = 'double') {
+  for (let k = 1; k <= left; k++)
+    for (const dbl of out === 'double' ? DOUBLES : SETUP) {
+      const need = rem - score(dbl);
+      if (need < 0) continue;
+      const r = setup(need, k - 1);
+      if (r && r.length === k - 1) return [...r, dbl];
+    }
+  return null;
+}
+(() => { // self-check
+  const c170 = checkout(170, 3);
+  console.assert(c170 && sum(c170) === 170 && c170[2].m === 2, '170');
+  console.assert(checkout(169, 3) === null && checkout(41, 1) === null, 'bogey');
+  console.assert(label(checkout(32, 1)[0]) === 'D16' && checkout(100, 3).length === 2, 'short routes');
+  for (let r = 2; r <= 170; r++) { const c = checkout(r, 3); if (c) console.assert(sum(c) === r && c.at(-1).m === 2, 'route ' + r); }
+  console.assert(label(checkout(60, 1, 'single')[0]) === 'T20' && checkout(1, 1, 'single').length === 1, 'single out');
+  for (let r = 1; r <= 180; r++) { const c = checkout(r, 3, 'single'); if (c) console.assert(sum(c) === r, 'single route ' + r); }
+})();
+
+// --- game ---
+const legVisits = () => S.visits.slice(S.game.from);
+const remaining = () => S.game.start -sum(legVisits().filter(v => !v.bust).flatMap(v => v.d)) - sum(S.cur);
+const won = () => S.game && !S.cur.length && remaining() === 0;
+
+function setMult(m) {
+  mult = m;
+  document.querySelectorAll('.mult button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m == m));
+  render();
+}
+
+function closeVisit(bust) {
+  S.visits.push(bust ? { d: S.cur, bust: true } : { d: S.cur });
+  S.cur = [];
+}
+
+function add(n) {
+  const d = { n, m: n === 0 ? 1 : mult };
+  S.cur.push(d);
+  if (S.game) {
+    const r = remaining();
+    const dbl = S.out === 'double';
+    if (r < 0 || (dbl && (r === 1 || (r === 0 && d.m !== 2)))) closeVisit(true);
+    else if (r === 0) closeVisit();
+  }
+  if (S.cur.length === 3) closeVisit();
+  setMult(1);
+  save();
+}
+
+function undo() {
+  if (S.cur.length) S.cur.pop();
+  else if (S.visits.length > (S.game ? S.game.from : 0)) S.cur = S.visits.pop().d.slice(0, -1);
+  save();
+}
+
+function startLeg(start) {
+  if (S.cur.length) closeVisit();
+  S.game = { from: S.visits.length, start };
+  save();
+}
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(S));
+  render();
+}
+
+function render() {
+  const $ = id => document.getElementById(id);
+  const all = [...S.visits.flatMap(v => v.d), ...S.cur];
+
+  $('m-train').setAttribute('aria-pressed', !S.game);
+  $('m-301').setAttribute('aria-pressed', S.game?.start === 301);
+  $('m-501').setAttribute('aria-pressed', S.game?.start === 501);
+  $('o-double').setAttribute('aria-pressed', S.out === 'double');
+  $('o-single').setAttribute('aria-pressed', S.out === 'single');
+  $('game').hidden = !S.game;
+  const isWon = won();
+  if (S.game) {
+    const max = S.out === 'double' ? 170 : 180;
+    const r = remaining(), left = 3 - S.cur.length, c = r <= max ? checkout(r, left, S.out) : null;
+    $('rem').textContent = r;
+    $('hint').textContent = isWon ? `Checkout! 🎉 Leg in ${legVisits().reduce((a, v) => a + v.d.length, 0)} Darts`
+      : c ? 'Checkout: ' + c.map(label).join(' · ')
+      : r <= max ? `Kein Checkout mit ${left} Dart${left > 1 ? 's' : ''}` : '';
+    $('newleg').hidden = !isWon;
+  }
+  document.querySelectorAll('#nums button, .seg').forEach(b => b.disabled = isWon);
+  $('bull').disabled = isWon || mult === 3; // no triple bull
+  $('undo').disabled = !S.cur.length && S.visits.length <= (S.game ? S.game.from : 0);
+
+  $('visit').innerHTML = S.cur.length
+    ? S.cur.map(d => `<span>${label(d)}</span>`).join('') + `<span class="sum">${sum(S.cur)}</span>`
+    : '<span style="background:none;color:var(--muted)">Neue Aufnahme – wirf!</span>';
+
+  const sums = S.visits.map(v => sum(v.d));
+  const hits = all.filter(d => d.n > 0).length;
+  const stat = (val, txt) => `<div><b>${val}</b><small>${txt}</small></div>`;
+  $('stats').innerHTML = [
+    stat(all.length, 'Darts'),
+    stat(all.length ? (sum(all) / all.length * 3).toFixed(1) : '–', '3-Dart-Ø'),
+    stat(sums.length ? Math.max(...sums) : '–', 'Höchste Aufnahme'),
+    stat(sums.filter(s => s === 180).length, '180er'),
+    stat(sums.filter(s => s >= 100).length, '100+'),
+    stat(all.length ? Math.round(hits / all.length * 100) + ' %' : '–', 'Board-Treffer'),
+  ].join('');
+
+  $('history').innerHTML = S.visits.map(v =>
+    `<li class="${v.bust ? 'bust' : ''}">${v.d.map(label).join(' · ')}<span class="s">${v.bust ? 'BUST' : sum(v.d)}</span></li>`
+  ).reverse().join('');
+}
+
+const nums = document.getElementById('nums');
+for (let n = 1; n <= 20; n++) {
+  const b = document.createElement('button');
+  b.textContent = n;
+  b.onclick = () => add(n);
+  nums.append(b);
+}
+document.querySelectorAll('.mult button').forEach(b => b.onclick = () => setMult(+b.dataset.m));
+document.getElementById('bull').onclick = () => add(25);
+document.getElementById('miss').onclick = () => add(0);
+document.getElementById('undo').onclick = undo;
+document.getElementById('m-train').onclick = () => { S.game = null; save(); };
+document.querySelectorAll('[data-start]').forEach(b => b.onclick = () => startLeg(+b.dataset.start));
+document.getElementById('newleg').onclick = () => startLeg(S.game.start);
+document.getElementById('o-double').onclick = () => { S.out = 'double'; save(); };
+document.getElementById('o-single').onclick = () => { S.out = 'single'; save(); };
+document.getElementById('clear').onclick = () => {
+  if (confirm('Alle Würfe löschen?')) { S = { visits: [], cur: [], out: S.out, game: S.game && { from: 0, start: S.game.start } }; save(); }
+};
+
+render();
+</script>
+</body>
+</html>
