@@ -8,7 +8,8 @@ Eine kleine Website, mit der man seine geworfenen Darts trackt – ohne Installa
 - **301 / 501:** Rest-Anzeige, Bust-Erkennung und Checkout-Vorschlag
 - **Double Out oder Single Out** einstellbar
 - **Statistik** (einklappbar): Darts, 3-Dart-Ø, höchste Aufnahme, 180er, 100+, Board-Treffer
-- **Verlauf** aller Aufnahmen, Rückgängig-Funktion
+- **Würfe** (einklappbar): Verlauf aller Aufnahmen, Rückgängig-Funktion
+- **Modus** (einklappbar): Training, 301, 501, Double/Single Out
 - Daten bleiben im Browser gespeichert (`localStorage`)
 
 ## Benutzung

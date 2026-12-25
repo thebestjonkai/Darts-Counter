@@ -70,6 +70,7 @@ function render() {
   $('m-501').setAttribute('aria-pressed', S.game?.start === 501);
   $('o-double').setAttribute('aria-pressed', S.out === 'double');
   $('o-single').setAttribute('aria-pressed', S.out === 'single');
+  $('mode-label').textContent = S.game ? `${S.game.start} · ${S.out === 'double' ? 'Double' : 'Single'} Out` : 'Training';
   $('game').hidden = !S.game;
   $('current').hidden = !S.game && !S.cur.length; // nothing to show in training before the first dart
   const isWon = won();
